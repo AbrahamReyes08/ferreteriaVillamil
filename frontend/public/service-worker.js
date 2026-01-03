@@ -43,7 +43,9 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET' || 
       event.request.url.includes('/api/') ||
       event.request.url.includes('google-analytics.com')) {
-    event.respondWith(fetch(event.request));
+    event.respondWith(
+      fetch(event.request).catch(() => new Response(null, { status: 204 }))
+    );
     return;
   }
 

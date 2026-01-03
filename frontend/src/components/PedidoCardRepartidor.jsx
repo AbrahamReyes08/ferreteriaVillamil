@@ -193,12 +193,12 @@ export default function PedidoCardRepartidor() {
                 <span className="font-medium w-32 text-gray-600">Enlace de Seguimiento:</span>
                 {pedido.numero_pedido ? (
                   <a 
-                    href={`${import.meta.env.VITE_TRACKING_BASE_URL || window.location.origin}/cliente/tracking/${pedido.numero_pedido}`}
+                    href={`${window.location.origin}/cliente/tracking/${pedido.numero_pedido}`}
                     className="text-blue-600 hover:underline text-sm break-all"
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    {`${import.meta.env.VITE_TRACKING_BASE_URL || window.location.origin}/cliente/tracking/${pedido.numero_pedido}`}
+                    {`${window.location.origin}/cliente/tracking/${pedido.numero_pedido}`}
                   </a>
                 ) : (
                   <span className="text-gray-800 text-sm">N/A</span>

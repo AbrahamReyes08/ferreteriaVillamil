@@ -11,6 +11,21 @@ const { Pedido } = require('../../models');
 */
 const attachSocket = (server) =>{
     const lastLocations = new Map();
+    const normalizePedidoRoom = async (pedido) => {
+        const raw = pedido == null ? '' : String(pedido);
+        if (!raw) return null;
+
+        const isNumeric = /^\d+$/.test(raw);
+        const where = isNumeric ? { id_pedido: Number(raw) } : { numero_pedido: raw };
+ 
+        const pedidoDb = await Pedido.findOne({
+            where,
+            attributes: ['numero_pedido']
+        });
+
+        return pedidoDb?.numero_pedido ? String(pedidoDb.numero_pedido) : null;
+    };
+
     const io = new Server(server, {
         cors: {
             origin: [
@@ -19,7 +34,8 @@ const attachSocket = (server) =>{
                 "http://localhost:3000",
                 "https://grab-remarkable-clips-virgin.trycloudflare.com",
                 "https://paradise-corp-version-inch.trycloudflare.com",
-                /^https?:\/\/(?:localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+):[0-9]+$/
+                /^https?:\/\/(?:localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+):[0-9]+$/,
+                /^https:\/\/.*\.trycloudflare\.com$/
             ],
             methods: ["GET", "POST"],
             credentials: true
@@ -28,59 +44,111 @@ const attachSocket = (server) =>{
 
     io.on('connection', (socket) => {
         let role = null;
+        const repartidorRooms = new Set(); // Track todas las salas del repartidor
 
-        socket.on('order:join', (data) => {
-            const {role: localRole, pedido} = data;
-            role = localRole;
-            console.log(`usuario ${role} se ha conectado`);
-             //Mete al cliente o repartidor a la sala del pedido
-            socket.join(pedido);
-            console.log(`El ${role} se ha unido a la sala del pedido: ${pedido}`);    
-            //Confirma que se une
-            socket.emit('order:joined', {response: true});
+        // Listener de location:update para repartidores (fuera de order:join para que funcione para todas las salas)
+        socket.on('location:update', async (locationData) => {
+            // Solo procesar si el socket tiene salas de repartidor activas
+            if (repartidorRooms.size === 0) {
+                return;
+            }
 
-            if(role === 'cliente'){
-                const last = lastLocations.get(String(pedido));
-                if (last) {
-                    socket.emit('location:update', last);
+            const { lat, lng, accuracy, timestamp } = locationData;
+            
+            // Validar y emitir a todas las salas del repartidor
+            const roomsToUpdate = [];
+            
+            for (const roomPedido of repartidorRooms) {
+                try {
+                    const pedidoDb = await Pedido.findOne({
+                        where: { numero_pedido: roomPedido },
+                        attributes: ['estado']
+                    });
+
+                    if (pedidoDb && pedidoDb.estado === 'En transcurso') {
+                        roomsToUpdate.push(roomPedido);
+                    }
+                } catch (err) {
+                    console.error(`Error validando estado del pedido ${roomPedido} para tracking:`, err);
                 }
             }
 
-            if(role === 'repartidor'){
-                //Escucha las actualizaciones de ubicacion del repartidor
-                socket.on('location:update', async (locationData) => {
-                    const {pedido, lat, lng, accuracy, timestamp} = locationData;
-                    try {
-                        const pedidoDb = await Pedido.findOne({
-                            where: { id_pedido: pedido },
-                            attributes: ['estado']
-                        });
-
-                        if (!pedidoDb || pedidoDb.estado !== 'En transcurso') {
-                            return;
-                        }
-
-                        const payload = { lat, lng, accuracy, timestamp };
-                        lastLocations.set(String(pedido), payload);
-                        console.log(`Ubicacion del repartidor para el pedido ${pedido}: Latitud ${lat}, Longitud ${lng}`);
-                        //Transmite la ubicacion a todos los clientes en la sala del pedido
-                        io.to(pedido).emit('location:update', payload);
-                    } catch (err) {
-                        console.error('Error validando estado del pedido para tracking:', err);
-                    }
-                });
+            if (roomsToUpdate.length === 0) {
+                return;
             }
 
+            const payload = { lat, lng, accuracy, timestamp };
+            
+            // Emitir a todas las salas válidas
+            roomsToUpdate.forEach(roomPedido => {
+                lastLocations.set(String(roomPedido), payload);
+                io.to(roomPedido).emit('location:update', payload);
+            });
+            
+            console.log(`Ubicacion del repartidor emitida a ${roomsToUpdate.length} sala(s): Latitud ${lat}, Longitud ${lng}`);
+        });
+
+        socket.on('order:join', async (data) => {
+            const { role: localRole, pedido } = data;
+            role = localRole;
+
+            try {
+                const roomPedido = await normalizePedidoRoom(pedido);
+                if (!roomPedido) {
+                    console.log(`order:join rechazado (socket=${socket.id}, role=${role}, pedido=${String(pedido)})`);
+                    socket.emit('order:joined', { response: false });
+                    return;
+                }
+
+                console.log(`usuario ${role} se ha conectado (socket=${socket.id})`);
+                socket.join(roomPedido);
+                console.log(`El ${role} se ha unido a la sala del pedido: ${roomPedido}`);
+                socket.emit('order:joined', { response: true });
+
+                // Si es repartidor, agregar la sala a la lista de salas activas
+                if (role === 'repartidor') {
+                    repartidorRooms.add(roomPedido);
+                    console.log(`Repartidor ahora está en ${repartidorRooms.size} sala(s)`);
+                }
+
+                if (role === 'cliente') {
+                    const last = lastLocations.get(String(roomPedido));
+                    if (last) {
+                        socket.emit('location:update', last);
+                    }
+                }
+            } catch (err) {
+                console.error('Error en order:join:', err);
+                socket.emit('order:joined', { response: false });
+            }
+        });
+
+        socket.on('order:leave', async (data) => {
+            const { pedido } = data;
+            if (!pedido) return;
+
+            try {
+                const roomPedido = await normalizePedidoRoom(pedido);
+                if (roomPedido) {
+                    socket.leave(roomPedido);
+                    if (role === 'repartidor') {
+                        repartidorRooms.delete(roomPedido);
+                        console.log(`Repartidor salió de la sala ${roomPedido}. Quedan ${repartidorRooms.size} sala(s)`);
+                    }
+                    console.log(`Usuario ${socket.id} salió de la sala del pedido: ${roomPedido}`);
+                }
+            } catch (err) {
+                console.error('Error en order:leave:', err);
+            }
         });
 
 
-        socket.on('disconnect', () => {
-            console.log(`usuario ${role} desconectado`);
+        socket.on('disconnect', (reason) => {
+            console.log(`usuario ${role} desconectado (socket=${socket.id}, reason=${reason})`);
+            if (role === 'repartidor') {
+                repartidorRooms.clear();
+            }
         });
-
-        socket.on('order:leave', (data) => {
-        console.log(`Cliente ${socket.id} ha dejado la sala del pedido: ${data.orderId}`);
-  });
 
     });
 

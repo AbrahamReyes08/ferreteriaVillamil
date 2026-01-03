@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { FaUser, FaMapMarkerAlt, FaBox } from 'react-icons/fa';
 import axios from 'axios';
-import { startLocationTracking, stopLocationTracking } from '../location-tracking/location';
+import { stopLocationTracking } from '../location-tracking/location';
 
 // Configurar axios para enviar token en todas las peticiones
 axios.interceptors.request.use(config => {
@@ -40,20 +40,15 @@ export default function PedidoModal({ pedido, onClose, onEstadoChange }) {
       setLoading(true);
       setError(null);
       
-      const pedidoId = pedido.id_pedido || pedido.id;
-      const response = await axios.put(`${import.meta.env.VITE_API_URL}/pedidos/${pedidoId}/estado`, {
+      const pedidoNumero = pedido.numero_pedido || null;
+      const pedidoDbId = pedido.id_pedido || pedido.id;
+      const response = await axios.put(`${import.meta.env.VITE_API_URL}/pedidos/${pedidoDbId}/estado`, {
         estado: 'En transcurso'
       });
 
       if (response.data.status === 'success') {
-        // Iniciar tracking de ubicación del repartidor
-        const serverUrl = import.meta.env.VITE_SOCKET_URL || window.location.origin;
-        startLocationTracking(serverUrl, {
-          role: 'repartidor',
-          pedido: pedidoId
-        });
-        
-        onEstadoChange(pedidoId, 'En transcurso');
+        // El tracking se actualizará automáticamente cuando el DashboardRepartidor detecte el cambio de estado
+        onEstadoChange(pedidoDbId, 'En transcurso');
         onClose();
       } else {
         setError('No se pudo iniciar la entrega');
@@ -167,12 +162,12 @@ export default function PedidoModal({ pedido, onClose, onEstadoChange }) {
                     <p className="text-sm text-gray-500">Enlace de Seguimiento</p>
                     {pedido.numero_pedido ? (
                       <a 
-                        href={`${import.meta.env.VITE_TRACKING_BASE_URL || window.location.origin}/cliente/tracking/${pedido.numero_pedido}`}
+                        href={`${window.location.origin}/cliente/tracking/${pedido.numero_pedido}`}
                         target="_blank" 
                         rel="noopener noreferrer" 
                         className="font-medium text-blue-600 hover:underline"
                       >
-                        {`${import.meta.env.VITE_TRACKING_BASE_URL || window.location.origin}/cliente/tracking/${pedido.numero_pedido}`}
+                        {`${window.location.origin}/cliente/tracking/${pedido.numero_pedido}`}
                       </a>
                     ) : (
                       <span className="font-medium text-gray-500">No disponible</span>

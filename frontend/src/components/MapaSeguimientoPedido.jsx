@@ -28,7 +28,7 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
   const pedidoId = pedidoIdProp || pedidoIdParam;
   const [pedidoData, setPedidoData] = useState(null);
   const [repartidorLocation, setRepartidorLocation] = useState(null);
-  const [destinoLocation, setDestinoLocation] = useState(null);
+  const [currentUserLocation, setCurrentUserLocation] = useState(null);
   const [clienteLocation, setClienteLocation] = useState(null);
   const [locationError, setLocationError] = useState(null);
   const [mapCenter, setMapCenter] = useState(DEFAULT_MAP_CENTER);
@@ -41,6 +41,12 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
   const socketRef = useRef(null);
   const mapRef = useRef(null);
   const hasCenteredOnRepartidorRef = useRef(false);
+  const [calificacion, setCalificacion] = useState(null);
+  const [showCalificacionForm, setShowCalificacionForm] = useState(false);
+  const [calificacionPuntuacion, setCalificacionPuntuacion] = useState(0);
+  const [calificacionComentario, setCalificacionComentario] = useState('');
+  const [calificando, setCalificando] = useState(false);
+  const [calificacionError, setCalificacionError] = useState('');
 
   const disconnectSocket = useCallback(() => {
     if (socketRef.current) {
@@ -63,7 +69,9 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
         setLoading(true);
       }
 
-      const response = await fetch(`${import.meta.env.VITE_API_URL || '/api'}/pedidos/cliente/tracking/${pedidoId}`);
+      // Ruta pública sin /api ya que está montada directamente en /cliente/tracking
+      const baseUrl = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '') : '';
+      const response = await fetch(`${baseUrl || ''}/cliente/tracking/${pedidoId}`);
 
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
@@ -73,6 +81,10 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
 
       if (data.status === 'success') {
         setPedidoData(data.data);
+        // Verificar si hay calificación
+        if (data.data.Calificacion) {
+          setCalificacion(data.data.Calificacion);
+        }
         setMapReady(true);
         setError('');
       } else {
@@ -93,7 +105,11 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
     if (socketRef.current) return;
 
     try {
-      const serverUrl = import.meta.env.VITE_SOCKET_URL || window.location.origin;
+      const serverUrl = (
+        import.meta.env.VITE_SOCKET_URL ||
+        (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '') : '') ||
+        window.location.origin
+      );
       socketRef.current = io(serverUrl, {
         transports: ['websocket', 'polling'],
         timeout: 5000,
@@ -158,37 +174,7 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
     return () => clearInterval(intervalId);
   }, [fetchPedidoData, pedidoData]);
 
-  useEffect(() => {
-    if (!pedidoData?.direccion_entrega) {
-      setDestinoLocation(null);
-      return;
-    }
-
-    const controller = new AbortController();
-    const direccion = `${pedidoData.direccion_entrega}, Honduras`;
-
-    const run = async () => {
-      try {
-        const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(direccion)}&limit=1&countrycodes=hn`;
-        const res = await fetch(url, { signal: controller.signal });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!Array.isArray(data) || data.length === 0) return;
-
-        const first = data[0];
-        const lat = Number(first.lat);
-        const lng = Number(first.lon);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-        setDestinoLocation({ lat, lng });
-      } catch (e) {
-        return;
-      }
-    };
-
-    run();
-
-    return () => controller.abort();
-  }, [pedidoData?.direccion_entrega]);
+  // Eliminado el efecto de geocodificación de dirección de destino - no es necesario
 
   useEffect(() => {
     if (!('geolocation' in navigator)) {
@@ -212,6 +198,8 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
           accuracy: accuracy
         };
         setClienteLocation(newLocation);
+        // También establecer como ubicación del usuario actual (para que el repartidor vea su propia ubicación)
+        setCurrentUserLocation(newLocation);
         
         // Actualizar el centro del mapa si es la primera vez que obtenemos la ubicación
         setMapCenter([latitude, longitude]);
@@ -309,6 +297,55 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
     }
   };
 
+  const handleCalificar = async () => {
+    if (!calificacionPuntuacion || calificacionPuntuacion < 1 || calificacionPuntuacion > 5) {
+      setCalificacionError('Por favor selecciona una puntuación');
+      return;
+    }
+
+    if (!pedidoData || !pedidoData.id_pedido) {
+      setCalificacionError('Error: No se pudo identificar el pedido');
+      return;
+    }
+
+    setCalificando(true);
+    setCalificacionError('');
+
+    try {
+      // Ruta pública sin /api ya que está montada directamente en /cliente/tracking
+      const baseUrl = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '') : '';
+      const response = await fetch(`${baseUrl || ''}/cliente/tracking/calificar`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          id_pedido: pedidoData.id_pedido,
+          puntuacion: calificacionPuntuacion,
+          comentario: calificacionComentario.trim() || null,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (data.status === 'success') {
+        setCalificacion(data.data);
+        setShowCalificacionForm(false);
+        setCalificacionPuntuacion(0);
+        setCalificacionComentario('');
+        // Recargar datos del pedido para actualizar la calificación
+        fetchPedidoData();
+      } else {
+        setCalificacionError(data.message || 'Error al enviar la calificación');
+      }
+    } catch (err) {
+      console.error('Error al calificar:', err);
+      setCalificacionError('Error al enviar la calificación. Por favor intenta de nuevo.');
+    } finally {
+      setCalificando(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
@@ -344,6 +381,10 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
     );
   }
 
+  // Si el pedido está entregado o cancelado, mostrar mensaje en lugar del mapa
+  const isFinalizado = pedidoData.estado === 'Entregado' || pedidoData.estado === 'Cancelado';
+  const puedeCalificar = pedidoData.estado === 'Entregado' && !calificacion;
+
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
@@ -360,7 +401,7 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
               </span>
             </div>
             <div className="flex gap-2">
-              {!clienteLocation && (
+              {!isFinalizado && !clienteLocation && (
                 <button
                   onClick={requestClientLocation}
                   className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
@@ -368,23 +409,156 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
                   Obtener mi ubicación
                 </button>
               )}
-              <button
-                onClick={() => setShowDetails(!showDetails)}
-                className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-              >
-                {showDetails ? 'Ocultar' : 'Ver'} Detalles
-              </button>
+              {!isFinalizado && (
+                <button
+                  onClick={() => setShowDetails(!showDetails)}
+                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                >
+                  {showDetails ? 'Ocultar' : 'Ver'} Detalles
+                </button>
+              )}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Mapa y detalles */}
+      {/* Contenido principal */}
       <div className="flex flex-col lg:flex-row h-[calc(100vh-64px)]">
-        {/* Mapa */}
+        {/* Mapa o Mensaje de estado finalizado */}
         <div className="flex-1 relative">
-          {mapReady ? (
-            <MapContainer 
+          {isFinalizado ? (
+            <div className="h-full flex items-center justify-center bg-gray-100">
+              <div className="text-center max-w-md mx-auto p-8 bg-white rounded-lg shadow-lg">
+                {pedidoData.estado === 'Entregado' ? (
+                  <>
+                    <div className="mb-6">
+                      <svg className="mx-auto h-16 w-16 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                    </div>
+                    <h2 className="text-2xl font-bold text-gray-900 mb-4">Pedido Entregado</h2>
+                    <p className="text-gray-600 mb-6">
+                      Tu pedido ha sido entregado exitosamente. ¡Gracias por tu compra!
+                    </p>
+                    {calificacion ? (
+                      <div className="mt-6 p-4 bg-gray-50 rounded-lg">
+                        <p className="text-sm text-gray-600 mb-2">Tu calificación:</p>
+                        <div className="flex items-center justify-center mb-2">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <svg
+                              key={star}
+                              className={`h-6 w-6 ${star <= calificacion.puntuacion ? 'text-yellow-400' : 'text-gray-300'}`}
+                              fill="currentColor"
+                              viewBox="0 0 20 20"
+                            >
+                              <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                            </svg>
+                          ))}
+                        </div>
+                        {calificacion.comentario && (
+                          <p className="text-sm text-gray-700 italic">"{calificacion.comentario}"</p>
+                        )}
+                        <p className="text-xs text-gray-500 mt-2">
+                          Calificado el {new Date(calificacion.fecha_calificacion).toLocaleDateString('es-ES')}
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        {showCalificacionForm ? (
+                          <div className="mt-6 text-left">
+                            <h3 className="text-lg font-semibold mb-4">Califica tu experiencia</h3>
+                            <div className="mb-4">
+                              <label className="block text-sm font-medium text-gray-700 mb-2">
+                                Puntuación
+                              </label>
+                              <div className="flex gap-2 justify-center">
+                                {[1, 2, 3, 4, 5].map((star) => (
+                                  <button
+                                    key={star}
+                                    type="button"
+                                    onClick={() => setCalificacionPuntuacion(star)}
+                                    className={`h-10 w-10 ${star <= calificacionPuntuacion ? 'text-yellow-400' : 'text-gray-300'} hover:text-yellow-400 transition-colors`}
+                                  >
+                                    <svg fill="currentColor" viewBox="0 0 20 20">
+                                      <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                                    </svg>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                            <div className="mb-4">
+                              <label className="block text-sm font-medium text-gray-700 mb-2">
+                                Comentario (opcional)
+                              </label>
+                              <textarea
+                                value={calificacionComentario}
+                                onChange={(e) => setCalificacionComentario(e.target.value)}
+                                rows={4}
+                                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                placeholder="Comparte tu experiencia..."
+                              />
+                            </div>
+                            {calificacionError && (
+                              <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg">
+                                <p className="text-sm text-red-700">{calificacionError}</p>
+                              </div>
+                            )}
+                            <div className="flex gap-2">
+                              <button
+                                onClick={handleCalificar}
+                                disabled={calificando || !calificacionPuntuacion}
+                                className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+                              >
+                                {calificando ? 'Enviando...' : 'Enviar Calificación'}
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setShowCalificacionForm(false);
+                                  setCalificacionError('');
+                                  setCalificacionPuntuacion(0);
+                                  setCalificacionComentario('');
+                                }}
+                                disabled={calificando}
+                                className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 disabled:bg-gray-100 transition-colors"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => setShowCalificacionForm(true)}
+                            className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors font-semibold"
+                          >
+                            Calificar Pedido
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div className="mb-6">
+                      <svg className="mx-auto h-16 w-16 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </div>
+                    <h2 className="text-2xl font-bold text-gray-900 mb-4">Pedido Cancelado</h2>
+                    <p className="text-gray-600 mb-2">
+                      Este pedido ha sido cancelado.
+                    </p>
+                    {pedidoData.motivo_cancelacion && (
+                      <p className="text-sm text-gray-500 italic">
+                        Motivo: {pedidoData.motivo_cancelacion}
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          ) : (
+            mapReady ? (
+              <MapContainer 
               center={mapCenter}
               zoom={13}
               minZoom={6}
@@ -429,85 +603,68 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
 
               {/* Marcador del repartidor si está en transcurso */}
               {pedidoData.estado === 'En transcurso' && repartidorLocation && (
-                <>
-                  {typeof repartidorLocation.accuracy === 'number' && (
-                    <Circle
-                      center={[repartidorLocation.lat, repartidorLocation.lng]}
-                      radius={repartidorLocation.accuracy}
-                      pathOptions={{ color: '#5E9C08', fillOpacity: 0.15 }}
-                    />
-                  )}
-                  <Marker position={[repartidorLocation.lat, repartidorLocation.lng]}>
-                    <Tooltip direction="top" offset={[0, -12]} opacity={1} permanent>
-                      Repartidor
-                    </Tooltip>
-                    <Popup>
-                      <div className="text-center">
-                        <p className="font-semibold">Repartidor en camino</p>
-                        {repartidorLocation.timestamp && (
-                          <p className="text-sm text-gray-600">Actualizado: {new Date(repartidorLocation.timestamp).toLocaleTimeString()}</p>
-                        )}
-                        {typeof repartidorLocation.accuracy === 'number' && (
-                          <p className="text-sm text-gray-600">Precisión: {Math.round(repartidorLocation.accuracy)} m</p>
-                        )}
-                      </div>
-                    </Popup>
-                  </Marker>
-                </>
-              )}
-
-              {/* Marcador de destino */}
-              {destinoLocation && (
-                <Marker position={[destinoLocation.lat, destinoLocation.lng]}>
+                <Marker 
+                  position={[repartidorLocation.lat, repartidorLocation.lng]}
+                  icon={L.icon({
+                    iconUrl: 'https://cdn-icons-png.flaticon.com/512/2838/2838694.png',
+                    iconSize: [40, 40],
+                    iconAnchor: [20, 40],
+                    popupAnchor: [0, -40]
+                  })}
+                >
                   <Tooltip direction="top" offset={[0, -12]} opacity={1} permanent>
-                    Destino
+                    Repartidor
                   </Tooltip>
                   <Popup>
                     <div className="text-center">
-                      <p className="font-semibold">Dirección de entrega</p>
-                      <p className="text-sm text-gray-600">{pedidoData.direccion_entrega || 'Dirección no especificada'}</p>
+                      <p className="font-semibold">Repartidor en camino</p>
+                      {repartidorLocation.timestamp && (
+                        <p className="text-sm text-gray-600">Actualizado: {new Date(repartidorLocation.timestamp).toLocaleTimeString()}</p>
+                      )}
+                      <p className="text-sm text-gray-600">Precisión: {Math.round(repartidorLocation.accuracy)} m</p>
                     </div>
                   </Popup>
                 </Marker>
               )}
 
-              {clienteLocation && (
-                <>
-                  {typeof clienteLocation.accuracy === 'number' && (
-                    <Circle
-                      center={[clienteLocation.lat, clienteLocation.lng]}
-                      radius={clienteLocation.accuracy}
-                      pathOptions={{ color: '#163269', fillOpacity: 0.10 }}
-                    />
-                  )}
-                  <Marker position={[clienteLocation.lat, clienteLocation.lng]}>
-                    <Tooltip direction="top" offset={[0, -12]} opacity={1} permanent>
-                      Tú
-                    </Tooltip>
-                    <Popup>
-                      <div className="text-center">
-                        <p className="font-semibold">Tu ubicación (GPS)</p>
-                        {typeof clienteLocation.accuracy === 'number' && (
-                          <p className="text-sm text-gray-600">Precisión: {Math.round(clienteLocation.accuracy)} m</p>
-                        )}
-                      </div>
-                    </Popup>
-                  </Marker>
-                </>
+              {/* Marcador del usuario actual (cliente o repartidor) */}
+              {currentUserLocation && (
+                <Marker 
+                  position={[currentUserLocation.lat, currentUserLocation.lng]}
+                  icon={L.icon({
+                    iconUrl: 'https://cdn-icons-png.flaticon.com/512/684/684908.png',
+                    iconSize: [32, 32],
+                    iconAnchor: [16, 32],
+                    popupAnchor: [0, -32]
+                  })}
+                >
+                  <Tooltip direction="top" offset={[0, -12]} opacity={1} permanent>
+                    Tú
+                  </Tooltip>
+                  <Popup>
+                    <div className="text-center">
+                      <p className="font-semibold">Tu ubicación</p>
+                      <p className="text-sm text-gray-600">
+                        Precisión: {currentUserLocation.accuracy ? `${Math.round(currentUserLocation.accuracy)} m` : 'Desconocida'}
+                      </p>
+                    </div>
+                  </Popup>
+                </Marker>
               )}
             </MapContainer>
-          ) : (
-            <div className="h-full flex items-center justify-center bg-gray-100">
-              <div className="text-center">
-                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
-                <p className="text-gray-600">Cargando mapa...</p>
+            ) : (
+              <div className="h-full flex items-center justify-center bg-gray-100">
+                <div className="text-center">
+                  <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+                  <p className="text-gray-600">Cargando mapa...</p>
+                </div>
               </div>
-            </div>
+            )
           )}
         </div>
 
         {/* Panel de Detalles */}
-        {showDetails && (
+        {showDetails && !isFinalizado && (
           <div className="w-full lg:w-96 bg-white shadow-lg p-6 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 64px)' }}>
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-lg font-semibold text-gray-900">Detalles del Pedido</h2>
@@ -519,6 +676,17 @@ function MapaSeguimientoPedido({ pedidoId: pedidoIdProp }) {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
+            </div>
+            
+            <DetallePedidoCliente pedidoId={pedidoId} />
+          </div>
+        )}
+        
+        {/* Panel de Detalles cuando está finalizado */}
+        {isFinalizado && (
+          <div className="w-full lg:w-96 bg-white shadow-lg p-6 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 64px)' }}>
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="text-lg font-semibold text-gray-900">Detalles del Pedido</h2>
             </div>
             
             <DetallePedidoCliente pedidoId={pedidoId} />

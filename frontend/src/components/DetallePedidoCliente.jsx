@@ -3,8 +3,15 @@ import axios from 'axios';
 import InfoRepartidorCliente from './InfoRepartidorCliente';
 
 // Crear instancia de axios sin autenticación para tracking público
+// La ruta pública está montada en /cliente/tracking, no en /api
+const getBaseUrl = () => {
+  const apiUrl = import.meta.env.VITE_API_URL || '';
+  // Remover /api del final si existe
+  return apiUrl.replace(/\/api\/?$/, '') || '';
+};
+
 const publicAxios = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '/api',
+  baseURL: getBaseUrl(),
   headers: {
     'Content-Type': 'application/json'
   }
@@ -24,7 +31,7 @@ function DetallePedidoCliente({ pedidoId }) {
   const fetchPedidoData = async () => {
     setLoading(true);
     try {
-      const response = await publicAxios.get(`/pedidos/cliente/tracking/${pedidoId}`);
+      const response = await publicAxios.get(`/cliente/tracking/${pedidoId}`);
       setPedidoData(response.data.data);
     } catch (err) {
       setError('Error al cargar datos del pedido');
@@ -58,10 +65,8 @@ function DetallePedidoCliente({ pedidoId }) {
     );
   }
 
-  // Extraer datos del repartidor (puede estar en la segunda posición del array de Usuarios)
-  const repartidor = pedidoData.Usuarios && pedidoData.Usuarios.length > 1 
-    ? pedidoData.Usuarios[1] 
-    : (pedidoData.Usuarios && pedidoData.Usuarios[0] ? pedidoData.Usuarios[0] : null);
+  // Extraer datos del repartidor
+  const repartidor = pedidoData.Usuario;
 
   return (
     <div className="w-full max-w-2xl mx-auto bg-white rounded-lg shadow-md p-4 sm:p-6 md:p-8">
@@ -76,15 +81,17 @@ function DetallePedidoCliente({ pedidoId }) {
       </div>
 
       {/* Información del Repartidor */}
-      {repartidor && (repartidor.nombre || repartidor.telefono) && (
+      {repartidor && (
         <div className="mb-6 sm:mb-8">
           <h3 className="text-base sm:text-lg md:text-xl font-semibold mb-3 sm:mb-4" style={{ color: '#163269' }}>
             Información del Repartidor
           </h3>
-          <InfoRepartidorCliente 
-            nombre={repartidor.nombre} 
-            telefono={repartidor.telefono} 
-          />
+          <div className="bg-gray-50 rounded-lg p-3 sm:p-4">
+            <InfoRepartidorCliente 
+              nombre={repartidor.nombre} 
+              telefono={repartidor.telefono} 
+            />
+          </div>
         </div>
       )}
 
