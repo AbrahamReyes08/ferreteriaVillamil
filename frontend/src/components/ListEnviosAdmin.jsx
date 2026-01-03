@@ -5,6 +5,15 @@ import axios from "axios";
 import CancelarEnvioModal from "./CancelarEnvioModal";
 import DetallePedidoModal from "./DetallePedidoModal";
 
+// Configurar axios para enviar token en todas las peticiones
+axios.interceptors.request.use(config => {
+  const token = sessionStorage.getItem('token');
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
 function ListEnviosAdmin() {
   const [envios, setEnvios] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -33,6 +42,27 @@ function ListEnviosAdmin() {
   const handleCloseDetalleModal = () => {
     setShowDetalleModal(false);
     setSelectedEnvio(null);
+  };
+
+  const handleCambiarEstado = async (envio, nuevoEstado) => {
+    try {
+      const pedidoId = envio.id_pedido || envio.id;
+      const response = await axios.put(
+        `${import.meta.env.VITE_API_URL || '/api'}/pedidos/${pedidoId}/estado`,
+        { estado: nuevoEstado }
+      );
+
+      if (response.data.status === 'success') {
+        message.success(`Estado del pedido actualizado a "${nuevoEstado}"`);
+        fetchEnvios();
+      } else {
+        message.error('No se pudo actualizar el estado del pedido');
+      }
+    } catch (err) {
+      console.error('Error al cambiar estado:', err);
+      const errorMsg = err.response?.data?.message || 'Error al cambiar el estado del pedido';
+      message.error(errorMsg);
+    }
   };
 
   useEffect(() => {
@@ -144,14 +174,32 @@ function ListEnviosAdmin() {
                   </div>
 
                   <div className="flex flex-col justify-between items-end gap-2">
-                    <span
-                      className="px-4 sm:px-6 py-1 rounded-full text-white font-medium shadow-lg text-sm sm:text-base"
-                      style={{
-                        backgroundColor: handleEstadoColor(envio.estado),
-                      }}
-                    >
-                      {envio.estado}
-                    </span>
+                    <div className="flex flex-col items-end gap-2">
+                      <span
+                        className="px-4 sm:px-6 py-1 rounded-full text-white font-medium shadow-lg text-sm sm:text-base"
+                        style={{
+                          backgroundColor: handleEstadoColor(envio.estado),
+                        }}
+                      >
+                        {envio.estado}
+                      </span>
+                      
+                      {/* Selector de estado para administrador */}
+                      {envio.estado !== "Entregado" && envio.estado !== "Cancelado" && (
+                        <select
+                          value={envio.estado}
+                          onChange={(e) => handleCambiarEstado(envio, e.target.value)}
+                          className="px-3 py-1 text-xs sm:text-sm rounded border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#163269]"
+                          style={{ color: "#163269" }}
+                        >
+                          <option value="Pendiente">Pendiente</option>
+                          <option value="Asignado">Asignado</option>
+                          <option value="En transcurso">En transcurso</option>
+                          <option value="Entregado">Entregado</option>
+                          <option value="Cancelado">Cancelado</option>
+                        </select>
+                      )}
+                    </div>
 
                     <div className="flex gap-2">
                       <button
@@ -163,18 +211,6 @@ function ListEnviosAdmin() {
                         Ver Detalles
                       </button>
                       
-                      {envio.estado !== "Cancelado" && envio.estado !== "Entregado" && (
-                        <button
-                          onClick={() => handleOpenModal(envio)}
-                          className="px-3 py-1 text-white font-medium"
-                          title="Cancelar envio"
-                        >
-                          <CloseCircleOutlined
-                            className="text-lg sm:text-2xl"
-                            style={{ color: "#163269" }}
-                          />
-                        </button>
-                      )}
                     </div>
                   </div>
                 </div>

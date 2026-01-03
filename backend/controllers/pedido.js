@@ -1,4 +1,4 @@
-const { Pedido, Usuario, Detalle_Pedido, Articulo } = require("../models");
+const { Pedido, Usuario, Detalle_Pedido, Articulo, Calificacion } = require("../models");
 
 // Función para generar enlace de tracking
 const generarEnlaceTracking = (pedidoId) => {
@@ -376,9 +376,34 @@ const getDetallesPedido = async (request, response) => {
       });
     }
 
+    const pedidoData = pedido.toJSON();
+    const detalles = Array.isArray(pedidoData.Detalle_Pedidos)
+      ? pedidoData.Detalle_Pedidos
+      : (Array.isArray(pedidoData.Detalle_Pedido) ? pedidoData.Detalle_Pedido : []);
+
+    pedidoData.Detalle_Pedidos = detalles;
+
+    let subtotalPedido = 0;
+    for (const detalle of detalles) {
+      const cantidad = Number(detalle.cantidad ?? 0);
+      const precioUnitario = detalle.precio_unitario != null
+        ? Number(detalle.precio_unitario)
+        : Number(detalle.Articulo?.precio ?? 0);
+
+      const subtotalDetalle = detalle.subtotal != null
+        ? Number(detalle.subtotal)
+        : cantidad * precioUnitario;
+
+      detalle.precio_unitario = precioUnitario;
+      detalle.subtotal = subtotalDetalle;
+      subtotalPedido += subtotalDetalle;
+    }
+
+    pedidoData.subtotal = subtotalPedido;
+
     return response.status(200).json({
       status: "success",
-      data: pedido,
+      data: pedidoData,
     });
   } catch (error) {
     console.error("Error en getDetallesPedido:", error);
@@ -416,6 +441,11 @@ const getPedidoClienteTracking = async (request, response) => {
               attributes: ['id_articulo', 'nombre', 'descripcion', 'precio'],
             },
           ],
+        },
+        {
+          model: Calificacion,
+          required: false,
+          attributes: ['id_calificacion', 'puntuacion', 'comentario', 'fecha_calificacion'],
         },
       ],
     });

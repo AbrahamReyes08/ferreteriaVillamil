@@ -8,6 +8,7 @@ var articuloRouter = require("./routes/articulo");
 var usuarioRouter = require("./routes/usuario");
 var pedidoRouter = require("./routes/pedido");
 var calificacionRouter = require("./routes/calificacion");
+var trackingRouter = require("./routes/tracking");
 var estadisticasRouter = require("./routes/estadisticas");
 var usuarioController = require("./controllers/usuario");
 var detallesRouter = require('./routes/detalles');
@@ -55,7 +56,7 @@ app.use("/api/estadisticas", authMiddleware, estadisticasRouter);
 app.use("/api/detalles", authMiddleware, detallesRouter);
 
 // Ruta pública para tracking de pedidos (sin autenticación)
-app.use("/cliente/tracking", pedidoRouter);
+app.use("/cliente/tracking", trackingRouter);
 
 // Login endpoint (no necesita autenticación)
 app.post("/api/login", usuarioController.loginUsuario);

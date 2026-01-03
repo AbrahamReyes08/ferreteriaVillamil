@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { FaUser, FaMapMarkerAlt, FaBox } from 'react-icons/fa';
 import PedidoModal from './PedidoModal';
+import { updateActivePedidos, stopLocationTracking } from '../location-tracking/location';
 
 // Configurar axios para enviar token en todas las peticiones
 axios.interceptors.request.use(config => {
@@ -51,6 +52,23 @@ export default function DashboardRepartidor() {
     };
 
     fetchPedidos();
+  }, []);
+
+  useEffect(() => {
+    // Actualizar tracking para todos los pedidos en transcurso
+    const serverUrl = (
+      import.meta.env.VITE_SOCKET_URL ||
+      (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, '') : '') ||
+      window.location.origin
+    );
+
+    updateActivePedidos(serverUrl, pedidos);
+  }, [pedidos]);
+
+  useEffect(() => {
+    return () => {
+      stopLocationTracking();
+    };
   }, []);
 
   const handleVerPedido = (pedido) => {

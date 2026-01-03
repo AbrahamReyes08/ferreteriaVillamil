@@ -10,7 +10,9 @@ const DetallePedidoModal = ({ pedidoId, onClose }) => {
     const fetchPedidoDetalles = async () => {
       try {
         setLoading(true);
-        const response = await axios.get(`${import.meta.env.VITE_API_URL}/pedidos/${pedidoId}/detalles`);
+        const response = await axios.get(
+          `${import.meta.env.VITE_API_URL || '/api'}/pedidos/${pedidoId}/detalles`
+        );
         
         if (response.data.status === 'success') {
           setPedido(response.data.data);
@@ -124,12 +126,12 @@ const DetallePedidoModal = ({ pedidoId, onClose }) => {
             <p><span className="font-medium">Enlace de Seguimiento:</span> 
               {pedido.numero_pedido ? (
                 <a 
-                  href={`${import.meta.env.VITE_TRACKING_BASE_URL || window.location.origin}/cliente/tracking/${pedido.numero_pedido}`}
+                  href={`${window.location.origin}/cliente/tracking/${pedido.numero_pedido}`}
                   target="_blank" 
                   rel="noopener noreferrer" 
                   className="text-blue-600 hover:underline ml-2"
                 >
-                  {`${import.meta.env.VITE_TRACKING_BASE_URL || window.location.origin}/cliente/tracking/${pedido.numero_pedido}`}
+                  {`${window.location.origin}/cliente/tracking/${pedido.numero_pedido}`}
                 </a>
               ) : (
                 <span className="text-gray-500 ml-2">No disponible</span>
