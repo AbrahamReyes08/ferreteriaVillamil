@@ -6,6 +6,7 @@ module.exports = (sequelize, DataTypes) => {
     correo: DataTypes.STRING,
     clave: DataTypes.STRING,
     telefono: DataTypes.STRING,
+    foto_perfil: DataTypes.STRING,
     rol: DataTypes.ENUM('Administrador', 'Repartidor'),
     estado: DataTypes.ENUM('Activo', 'Inactivo'),
     fecha_creacion: { type: DataTypes.DATE, defaultValue: DataTypes.NOW }

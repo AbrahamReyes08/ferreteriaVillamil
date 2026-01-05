@@ -22,30 +22,62 @@ axios.interceptors.request.use((config) => {
   return config;
 });
 
-export function SidebarRepartidor() {
+export function SidebarRepartidor({ isCollapsed: externalIsCollapsed, setIsCollapsed: externalSetIsCollapsed }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [userData, setUserData] = useState(null);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(externalIsCollapsed || false);
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
-    const usuarioData = sessionStorage.getItem("usuario");
-    if (usuarioData) {
-      setUserData(JSON.parse(usuarioData));
-    }
+    const updateUserData = () => {
+      const usuarioData = sessionStorage.getItem("usuario");
+      if (usuarioData) {
+        setUserData(JSON.parse(usuarioData));
+      }
+    };
+
+    updateUserData();
+
+    // Escuchar cambios en sessionStorage
+    const handleStorageChange = (e) => {
+      if (e.key === 'usuario') {
+        updateUserData();
+      }
+    };
+
+    // Escuchar evento personalizado de actualización de perfil
+    const handleProfileUpdate = (e) => {
+      updateUserData();
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    window.addEventListener('userProfileUpdated', handleProfileUpdate);
+    
+    // También verificar periódicamente por si los cambios son en la misma pestaña
+    const interval = setInterval(updateUserData, 1000);
 
     const handleResize = () => {
       const mobile = window.innerWidth < 768;
       setIsMobile(mobile);
       if (mobile) {
         setIsCollapsed(true);
+        externalSetIsCollapsed?.(true);
+      } else {
+        setIsCollapsed(false);
+        externalSetIsCollapsed?.(false);
       }
     };
 
     handleResize();
     window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('userProfileUpdated', handleProfileUpdate);
+      window.removeEventListener('resize', handleResize);
+      clearInterval(interval);
+    };
   }, []);
 
   const handleLogout = () => {
@@ -158,11 +190,25 @@ export function SidebarRepartidor() {
         </nav>
 
         {/*User Profile*/}
-        <div className="p-6 bg-[#E6E6E6] border-t border-[#B8B8B8]">
+        <div className="p-6 bg-[#E6E6E6] border-t border-[#B8B8B8] shrink-0">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-14 h-14 bg-[#B8B8B8] rounded-full flex items-center justify-center">
-                <FaUser className="w-8 h-8 text-white" />
+              <div className="w-14 h-14 relative">
+                {userData?.foto_perfil ? (
+                  <img
+                    src={`${import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:3000'}/${userData.foto_perfil.startsWith('/') ? userData.foto_perfil.slice(1) : userData.foto_perfil}`}
+                    alt="Profile"
+                    className="w-full h-full object-cover rounded-full cursor-pointer hover:opacity-80 transition-opacity"
+                    onClick={() => navigate('/repartidor/perfil-repartidor')}
+                  />
+                ) : (
+                  <div className="w-full h-full bg-[#B8B8B8] rounded-full flex items-center justify-center cursor-pointer hover:bg-[#A0A0A0] transition-colors">
+                    <FaUser 
+                      onClick={() => navigate('/repartidor/perfil-repartidor')} 
+                      className="w-8 h-8 text-black hover:text-[#BC7D3B]" 
+                    />
+                  </div>
+                )}
               </div>
               {!isCollapsed && (
                 <div>

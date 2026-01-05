@@ -17,6 +17,7 @@ import PerfilRepartidor from "./components/PerfilRepartidor.jsx";
 import PerfilAdmin from "./components/PerfilAdmin.jsx";
 import MapaSeguimientoPedido from "./components/MapaSeguimientoPedido.jsx";
 import EditarUsuario from "./components/EditarUsuario.jsx";
+import VerArticulo from "./components/VerArticulo.jsx";
 
 function App() {
   return (
@@ -44,6 +45,7 @@ function App() {
           <Route path="usuarios" element={<UserListAdmin />} />
           <Route path="inventario/crear-articulo" element={<NuevoArticuloForm />} />
           <Route path="inventario/editar-articulo/:codigo" element={<NuevoArticuloForm />} />
+          <Route path="inventario/ver-articulo/:codigo" element={<VerArticulo />} />
           <Route path="inventario" element={<InventarioList />} />
           <Route path="pedidos" element={<ListaPedidosAdmin />} />
           <Route path="pedidos/crear-pedido" element={<NuevoPedidoForm />} />

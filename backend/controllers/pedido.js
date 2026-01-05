@@ -1,4 +1,4 @@
-const { Pedido, Usuario, Detalle_Pedido, Articulo, Calificacion } = require("../models");
+const { Pedido, Usuario, Detalle_Pedido, Articulo, Calificacion, sequelize } = require("../models");
 
 // Función para generar enlace de tracking
 const generarEnlaceTracking = (pedidoId) => {
@@ -296,22 +296,85 @@ const getPedidoById = async (request, response) => {
   };
 };
 
+const cancelarPedidoConReposicionInventario = async (pedidoId, transaction) => {
+  const pedido = await Pedido.findByPk(pedidoId, {
+    transaction,
+    lock: transaction.LOCK.UPDATE
+  });
+
+  if (!pedido) {
+    return { statusCode: 404, body: { status: "Not Found", message: "Pedido not found" } };
+  }
+
+  if (pedido.estado === "Cancelado") {
+    return { statusCode: 200, body: { status: "success", message: "Pedido ya estaba cancelado", data: pedido } };
+  }
+
+  if (pedido.estado === "Entregado") {
+    return { statusCode: 409, body: { status: "error", message: "No se puede cancelar un pedido entregado" } };
+  }
+
+  const detalles = await Detalle_Pedido.findAll({
+    where: { id_pedido: pedidoId },
+    transaction,
+  });
+
+  const cantidadesPorArticulo = new Map();
+  for (const detalle of detalles) {
+    const idArticulo = detalle.id_articulo;
+    const cantidad = Number(detalle.cantidad ?? 0);
+    if (!idArticulo || !Number.isFinite(cantidad) || cantidad <= 0) continue;
+    cantidadesPorArticulo.set(
+      idArticulo,
+      (cantidadesPorArticulo.get(idArticulo) ?? 0) + cantidad
+    );
+  }
+
+  for (const [idArticulo, cantidad] of cantidadesPorArticulo.entries()) {
+    const articulo = await Articulo.findByPk(idArticulo, {
+      transaction,
+      lock: transaction.LOCK.UPDATE
+    });
+
+    if (!articulo) {
+      return {
+        statusCode: 404,
+        body: {
+          status: "Not Found",
+          message: `Artículo asociado al pedido no encontrado (id_articulo: ${idArticulo})`,
+        }
+      };
+    }
+
+    const existenciaActual = Number(articulo.cantidad_existencia ?? 0);
+    await articulo.update(
+      { cantidad_existencia: existenciaActual + cantidad },
+      { transaction }
+    );
+  }
+
+  await pedido.update(
+    { estado: "Cancelado", fecha_cancelacion: new Date() },
+    { transaction }
+  );
+
+  return { statusCode: 200, body: { status: "success", message: "Pedido cancelado correctamente", data: pedido } };
+};
+
 const cancelarEnvio = async (request, response) => {
   const { id } = request.params;
+  const transaction = await sequelize.transaction();
   try {
-    const pedido = await Pedido.findByPk(id);
-    if (!pedido) {
-      return response.status(404).json({
-        status: "Not Found",
-        message: "Pedido not found",
-      });
+    const result = await cancelarPedidoConReposicionInventario(id, transaction);
+    if (result.statusCode !== 200) {
+      await transaction.rollback();
+      return response.status(result.statusCode).json(result.body);
     }
-    await pedido.update({ estado: "Cancelado" });
-    return response.status(200).json({
-      status: "success",
-      message: "Pedido cancelado correctamente",
-    });
+
+    await transaction.commit();
+    return response.status(200).json(result.body);
   } catch (error) {
+    await transaction.rollback();
     console.error("Error en cancelarEnvio:", error);
     return response.status(500).json({
       status: "error",
@@ -326,6 +389,31 @@ const updateEstadoPedido = async (request, response) => {
   const { estado } = request.body;
   
   try {
+    if (estado === "Cancelado") {
+      const transaction = await sequelize.transaction();
+      try {
+        const result = await cancelarPedidoConReposicionInventario(id, transaction);
+        if (result.statusCode !== 200) {
+          await transaction.rollback();
+          return response.status(result.statusCode).json(result.body);
+        }
+        await transaction.commit();
+        return response.status(200).json({
+          status: "success",
+          message: "Estado del pedido actualizado correctamente",
+          data: result.body.data,
+        });
+      } catch (error) {
+        await transaction.rollback();
+        console.error("Error en updateEstadoPedido:", error);
+        return response.status(500).json({
+          status: "error",
+          message: "Internal server error",
+          error: process.env.NODE_ENV === "development" ? error.message : undefined,
+        });
+      }
+    }
+
     const pedido = await Pedido.findByPk(id);
     
     if (!pedido) {

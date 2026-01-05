@@ -102,8 +102,8 @@ function UserListAdmin() {
   };
 
   return (
-    <div className="w-full p-4 md:p-6">
-      <div className="max-w-5xl mx-auto">
+    <div className="w-full">
+      <div className="max-w-7xl mx-auto">
         {/* Header (page) */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-5 gap-4">
           <h1

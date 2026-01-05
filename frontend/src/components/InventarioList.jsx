@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Avatar, message } from 'antd';
-import { DeleteOutlined, EditOutlined, LockOutlined, PlusCircleOutlined } from '@ant-design/icons';
+import { DeleteOutlined, EditOutlined, LockOutlined, PlusCircleOutlined, EyeOutlined } from '@ant-design/icons';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import ModalDeshabilitarArticulo from './ItemEstadoModal';
@@ -100,19 +100,18 @@ function InventarioList() {
 
     return (
         <div className="w-full">
-            <div>
-                {/* Header */}
-                    <h1 className="text-3xl font-bold mb-5 pb-4 border-b-4" style={{ color: '#163269', borderColor: '#163269' }}>
-                        Inventario
-                    </h1>
-            </div>
+            <div className="max-w-7xl mx-auto">
+                {/* Header with blue bar */}
+                <h1 className="text-2xl md:text-3xl font-bold mb-5 pb-4 border-b-4" style={{ color: '#163269', borderColor: '#163269' }}>
+                    Inventario
+                </h1>
 
-            {/* New Article Button */}
-            <div className="flex justify-end mb-6">
-                <button className="px-6 py-3 bg-white border-2 border-black rounded-lg shadow-md hover:bg-gray-50 transition-colors font-medium text-lg"
-                onClick = {handleNuevoArticulo}>
-                    Nuevo artículo
-                </button>
+                {/* New Article Button */}
+                <div className="flex justify-end mb-6">
+                    <button className="px-6 py-3 bg-white border-2 border-black rounded-lg shadow-md hover:bg-gray-50 transition-colors font-medium text-lg"
+                    onClick = {handleNuevoArticulo}>
+                        Nuevo artículo
+                    </button>
                 </div>
 
                 {/* Inventory Table Card */}
@@ -190,17 +189,33 @@ function InventarioList() {
                                 <td className="px-4 py-4 text-sm lg:text-lg text-black">
                                 {Number(item.cantidad_existencia)}
                                 </td>
-                                <td className="px-4 py-4 text-sm lg:text-lg text-black">
-                                {item.estado}
+                                <td className="px-4 py-4 text-sm lg:text-lg">
+                                    <span 
+                                        className={`px-2 py-1 rounded-full text-xs font-medium ${
+                                            item.estado === 'Disponible' 
+                                                ? 'bg-green-100 text-green-800' 
+                                                : 'bg-red-100 text-red-800'
+                                        }`}
+                                    >
+                                        {item.estado}
+                                    </span>
                                 </td>
                                 <td className="px-4 py-4">
                                 <div className="flex items-center justify-end gap-1">
                                     <button
                                     className="p-1 hover:bg-gray-200 rounded-md transition-colors"
+                                    title="Ver detalles"
+                                    onClick={() =>
+                                        navigate(`/admin/inventario/ver-articulo/${item.codigo}`)
+                                        }
+                                    >
+                                    <EyeOutlined className="w-5 h-5 text-black" />
+                                    </button>
+                                    <button
+                                    className="p-1 hover:bg-gray-200 rounded-md transition-colors"
                                     title="Editar"
                                     onClick={() =>
-                                        navigate(`/admin/inventario/editar-articulo/${item.codigo}`)
-                                        }
+                                        navigate(`/admin/inventario/editar-articulo/${item.codigo}`)}
                                     >
                                     <EditOutlined className="w-5 h-5 text-black" />
                                     </button>
@@ -241,7 +256,7 @@ function InventarioList() {
                     try{
                         await axios.put(
                             `${baseUrl}/articulos/edit/${articuloActualizado.codigo}`,
-                            { estado: articuloActualizado.estado}
+                            { estado: articuloActualizado.estado }
                         );
                         message.success("Articulo editado con éxito");
                     } catch(error){
@@ -258,7 +273,7 @@ function InventarioList() {
                     try {    
                         await axios.put(
                             `${baseUrl}/articulos/edit/${articuloActualizado.codigo}`,
-                            { cantidad_existencia: articuloActualizado.cantidad_existencia}
+                            { cantidad_existencia: articuloActualizado.cantidad_existencia }
                         );
                         message.success("Articulo editado con éxito");
                     } catch(error){
@@ -283,6 +298,7 @@ function InventarioList() {
                     fetchArticulos();
                 }}
             />
+            </div>
         </div>
     )
 }

@@ -1,14 +1,13 @@
-const router = require("express").Router();
-const usuarioController = require("../controllers/usuario");
+var router = require("express").Router();
 
-router.get("/usuarios", usuarioController.getUsuario);
-router.get("/usuarios/:id", usuarioController.getUsuarioById);
-router.post("/usuarios", usuarioController.createUsuario);
-router.put("/usuarios/:id", usuarioController.updateUsuario);
-router.delete("/usuarios/:id", usuarioController.softDeleteUsuario);
-router.post("/login", usuarioController.loginUsuario);
-router.get("/usuarios/inicio-sesion/:correo/:clave", usuarioController.inicioSesionUsuario);
-router.get("/repartidores/pedidos-activos", usuarioController.getRepartidoresConPedidosActivos);
-router.get("/repartidores/:id/pedidos", usuarioController.getRepartidorConPedidos);
+const usuarioCtrl = require("../controllers/usuario");
+const { uploadImage } = require("../middleware/upload");
+
+router.post("/usuarios", uploadImage('foto_perfil'), usuarioCtrl.createUsuario);
+router.put("/usuarios/:id", uploadImage('foto_perfil'), usuarioCtrl.updateUsuario);
+router.get("/usuarios", usuarioCtrl.getUsuario);
+router.get("/usuarios/:id", usuarioCtrl.getUsuarioById);
+router.get("/repartidores", usuarioCtrl.getRepartidoresConPedidosActivos);
+router.get("/repartidores/:id/pedidos", usuarioCtrl.getRepartidorConPedidos);
 
 module.exports = router;

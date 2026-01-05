@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Avatar, message } from "antd";
+import { PictureOutlined } from "@ant-design/icons";
 import axios from "axios";
 import { useNavigate, useParams } from "react-router-dom";
 
@@ -14,8 +15,12 @@ function NuevoArticuloForm() {
     stock_minimo: "",
     proveedor: "",
     estado: "Disponible",
+    foto_url: null,
   });
   const [loading, setLoading] = useState(false);
+  const [previewImage, setPreviewImage] = useState(null);
+  const [originalPhotoUrl, setOriginalPhotoUrl] = useState(null); // Guardar la URL original
+  const fileInputRef = useRef(null);
   const navigate = useNavigate();
   const {codigo} = useParams();
   const isEditMode = Boolean(codigo);
@@ -23,7 +28,19 @@ function NuevoArticuloForm() {
   useEffect(() => {
     if (codigo) {
       axios.get(`${import.meta.env.VITE_API_URL}/articulos/code/${codigo}`).then(res => {
-        setForm(res.data.data);
+        const data = res.data.data;
+        setForm(data);
+        if (data.foto_url) {
+          // Remove leading / if present and construct proper URL
+          const photoPath = data.foto_url.startsWith('/') ? data.foto_url.slice(1) : data.foto_url;
+          const baseUrl = import.meta.env.VITE_API_URL?.replace('/api', '') || 'http://localhost:3000';
+          const fullUrl = `${baseUrl}/${photoPath}`;
+          setPreviewImage(fullUrl);
+          setOriginalPhotoUrl(fullUrl); // Guardar URL original
+        } else {
+          setPreviewImage(null);
+          setOriginalPhotoUrl(null);
+        }
       });
     }
   }, [codigo]);
@@ -39,14 +56,52 @@ function NuevoArticuloForm() {
     });
   };
 
+  const handleImageChange = (event) => {
+    const file = event.target.files[0];
+    if (file) {
+      if (file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          setPreviewImage(reader.result);
+        };
+        reader.readAsDataURL(file);
+        setForm({ ...form, foto_url: file });
+      } else {
+        message.error('Por favor selecciona un archivo de imagen válido');
+      }
+    }
+  };
+
+  const handleImageClick = () => {
+    fileInputRef.current?.click();
+  };
+
   const handleSubmit = async () => {
     setLoading(true);
 
     try {
       if (isEditMode) {
+        const formData = new FormData();
+        Object.keys(form).forEach(key => {
+          // No enviar campos que no se deben actualizar
+          if (key === 'foto_url' && form[key] instanceof File) {
+            formData.append('foto_url', form[key]);
+          } else if (key === 'foto_url' && form[key] === null && previewImage === null && originalPhotoUrl !== null) {
+            // Si se eliminó la foto, enviar vacío para eliminar
+            formData.append('foto_url', '');
+          } else if (key !== 'foto_url' && key !== 'fecha_actualizacion' && key !== 'fecha_creacion' && key !== 'id_articulo') {
+            formData.append(key, form[key]);
+          }
+        });
+
         await axios.put(
           `${import.meta.env.VITE_API_URL || "http://localhost:3000/api"}/articulos/edit/${codigo}`,
-          form
+          formData,
+          {
+            headers: {
+              'Content-Type': 'multipart/form-data',
+            },
+          }
         );
 
         message.success("Artículo actualizado correctamente");
@@ -54,15 +109,28 @@ function NuevoArticuloForm() {
         const nombreSinEspacios = form.nombre.replace(/\s/g, '');
         const codigoProvisional = nombreSinEspacios.substring(0, 4).toUpperCase();
 
-        
-        const formToSend = { ...form, codigo: codigoProvisional };
-        console.log(formToSend);
+        const formData = new FormData();
+        Object.keys(form).forEach(key => {
+          if (key === 'foto_url' && form[key] instanceof File) {
+            formData.append('foto_url', form[key]);
+          } else if (key !== 'codigo') {
+            formData.append(key, form[key]);
+          }
+        });
+        formData.append('codigo', codigoProvisional);
+
+        console.log(formData);
 
         const response = await axios.post(
           `${
             import.meta.env.VITE_API_URL || "http://localhost:3000/api"
           }/articulos/new`,
-          formToSend
+          formData,
+          {
+            headers: {
+              'Content-Type': 'multipart/form-data',
+            },
+          }
         );
         console.log(response.data.data)
         const idGenerado = response.data.data.id_articulo;
@@ -88,7 +156,9 @@ function NuevoArticuloForm() {
           cantidad_existencia: "",
           stock_minimo: "",
           proveedor: "",
+          foto_url: null,
         });
+      setPreviewImage(null);
       setLoading(false);
       navigate("/admin/inventario");
     } catch (err) {
@@ -105,7 +175,7 @@ function NuevoArticuloForm() {
 
   return (
     <div className="w-full">
-      <div className="max-w-5xl">
+      <div className="max-w-7xl mx-auto">
         {/* Header (page) */}
         <div className="flex items-center justify-between mb-5">
           <h1 
@@ -267,7 +337,7 @@ function NuevoArticuloForm() {
           </div>
         </div>
 
-        {/* Proveedor + Costo utilitario */}
+        {/* Proveedor + Foto */}
         <div className="flex gap-5 mb-4">
           <div className="flex-1">
             <label
@@ -296,32 +366,83 @@ function NuevoArticuloForm() {
               className="block font-semibold mb-2"
               style={{ color: "#163269" }}
             >
-              Costo Utilitario:
+              Foto del Artículo:
             </label>
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-600 pointer-events-none">
-                L.
-              </span>
+            <div className="flex items-center gap-4">
+              <div 
+                onClick={handleImageClick}
+                className="w-32 h-32 border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center cursor-pointer hover:border-[#163269] transition-colors bg-gray-50"
+              >
+                {previewImage ? (
+                  <img 
+                    src={previewImage} 
+                    alt="Preview" 
+                    className="w-full h-full object-cover rounded-lg"
+                  />
+                ) : (
+                  <div className="text-center">
+                    <PictureOutlined className="text-4xl text-gray-400 mb-2" />
+                    <div className="text-sm text-gray-500">Click para subir foto</div>
+                  </div>
+                )}
+              </div>
               <input
-                name="Costo utilitario"
-                type="number"
-                value={form.precio - form.costo_unitario}
-                onChange={handleInteger}
-                placeholder="Ganancia o perdida de venta"
-                className="w-full pl-10 pr-4 py-3 bg-gray-200 border border-gray-300 rounded-lg focus:outline-none focus:bg-white transition-colors"
-                style={{ focusBorderColor: "#163269" }}
-                disabled
-                onInvalid={(e) =>
-                  e.target.setCustomValidity("Por favor ingresa el nombre")
-                }
-                onInput={(e) => e.target.setCustomValidity("")}
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleImageChange}
+                className="hidden"
               />
+              {(previewImage || (isEditMode && originalPhotoUrl)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewImage(null);
+                    setForm({ ...form, foto_url: null });
+                    if (fileInputRef.current) {
+                      fileInputRef.current.value = '';
+                    }
+                  }}
+                  className="px-3 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors"
+                >
+                  Eliminar Foto
+                </button>
+              )}
             </div>
           </div>
         </div>
 
+        {/* Costo Utilitario */}
+        <div className="mb-4">
+          <label
+            className="block font-semibold mb-2"
+            style={{ color: "#163269" }}
+          >
+            Costo Utilitario:
+          </label>
+          <div className="relative">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-600 pointer-events-none">
+              L.
+            </span>
+            <input
+              name="costo_utilitario"
+              type="number"
+              value={form.precio - form.costo_unitario}
+              onChange={handleInteger}
+              placeholder="Ganancia o perdida de venta"
+              className="w-full pl-10 pr-4 py-3 bg-gray-200 border border-gray-300 rounded-lg focus:outline-none focus:bg-white transition-colors"
+              style={{ focusBorderColor: "#163269" }}
+              disabled
+              onInvalid={(e) =>
+                e.target.setCustomValidity("Por favor ingresa el nombre")
+              }
+              onInput={(e) => e.target.setCustomValidity("")}
+            />
+          </div>
+        </div>
+
         {/* Botones */}
-        <div className="flex justify-end gap-4 mt-6">
+        <div className="flex justify-center gap-4 mt-6">
           <button
             className="font-medium py-3 px-4 bg-gray-200 border border-gray-500 rounded-lg transition-colors disabled:cursor-not-allowed"
             onClick={handleCancelar}
@@ -341,9 +462,7 @@ function NuevoArticuloForm() {
               color: "white",
             }}
           >
-            {loading
-              ? isEditMode ? "Actualizando..." : "Agregando..."
-              : isEditMode ? "Actualizar" : "Agregar"}
+            {loading ? "Guardando..." : isEditMode ? "Actualizar" : "Crear"}
           </button>
         </div>
       </div>

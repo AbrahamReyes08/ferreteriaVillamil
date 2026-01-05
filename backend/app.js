@@ -46,7 +46,10 @@ app.use(cors({
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
+
+// Servir archivos estáticos ANTES de las rutas API
 app.use(express.static(path.join(__dirname, "public")));
+app.use('/uploads', express.static(path.join(__dirname, "uploads")));
 
 app.use("/api/articulos", authMiddleware, articuloRouter);
 app.use("/api/usuarios", authMiddleware, usuarioRouter);

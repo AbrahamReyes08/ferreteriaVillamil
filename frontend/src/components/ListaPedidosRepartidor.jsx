@@ -93,19 +93,17 @@ function ListaPedidosRepartidor() {
   };
 
   return (
-    <div className="w-full p-4 md:p-6">
-      <div className="max-w-5xl mx-auto">
-        {/* Header (page) */}
+    <div className="w-full">
+      <div className="max-w-7xl mx-auto">
+        {/* Header with blue bar */}
+        <h1 className="text-2xl md:text-3xl font-bold mb-5 pb-4 border-b-4" style={{ color: '#163269', borderColor: '#163269' }}>
+          Lista de Pedidos
+        </h1>
+
+        {/* Filter section */}
         <div
-          className="flex flex-col sm:flex-row sm:items-center justify-between mb-5 border-b-4 gap-4"
-          style={{ borderColor: "#163269" }}
+          className="flex flex-col sm:flex-row sm:items-center justify-between mb-5 gap-4"
         >
-          <h1
-            className="text-2xl sm:text-3xl font-bold pb-4"
-            style={{ color: "#163269" }}
-          >
-            Lista de Pedidos
-          </h1>
           <span
             className="text-lg sm:text-xl font-bold pb-4"
             style={{ color: "#163269" }}

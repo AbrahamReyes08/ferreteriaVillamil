@@ -55,26 +55,31 @@ function DashboardAdmin() {
     const now = new Date();
 
     const filtrarPorPeriodo = (fechaStr) => {
+        if (!fechaStr) return false; // Si no hay fecha, no incluir en ningún período
         const fecha = new Date(fechaStr);
+        
+        if (periodo === "historico") {
+            return true; // Mostrar todos los registros
+        }
 
         if (periodo === "semana") {
-            const inicioSemana = new Date(now);
-            inicioSemana.setDate(now.getDate() - now.getDay());
+            const inicioSemana = new Date();
+            inicioSemana.setHours(0, 0, 0, 0);
+            inicioSemana.setDate(inicioSemana.getDate() - inicioSemana.getDay()); // Domingo de esta semana
             return fecha >= inicioSemana;
         }
 
         if (periodo === "mes") {
-            return (
-                fecha.getMonth() === now.getMonth() &&
-                fecha.getFullYear() === now.getFullYear()
-            );
+            const inicioMes = new Date(now.getFullYear(), now.getMonth(), 1);
+            return fecha >= inicioMes;
         }
 
         if (periodo === "anio") {
-            return fecha.getFullYear() === now.getFullYear();
+            const inicioAnio = new Date(now.getFullYear(), 0, 1);
+            return fecha >= inicioAnio;
         }
 
-        return true;
+        return false;
     };
     
     useEffect(() => {
@@ -174,40 +179,85 @@ function DashboardAdmin() {
             setPedidosChart(pedidosChartData);
 
             // Sección Repartidores
+            console.log('Pedidos completos:', rawData.pedidos);
+            
+            // Primero filtramos los pedidos entregados
+            const pedidosEntregados = rawData.pedidos.filter(p => {
+                const esEntregado = p.estado === "Entregado";
+                const tieneRepartidor = !!p.id_repartidor_asignado;
+                // Si es histórico, no filtramos por fecha
+                const enPeriodo = periodo === "historico" ? true : filtrarPorPeriodo(p.fecha_creacion || p.fecha_entrega);
+                
+                console.log(`Pedido ${p.id_pedido}:`, {
+                    estado: p.estado,
+                    repartidor: p.id_repartidor_asignado,
+                    fecha_creacion: p.fecha_creacion,
+                    fecha_entrega: p.fecha_entrega,
+                    enPeriodo,
+                    cumple: esEntregado && tieneRepartidor && enPeriodo
+                });
+                
+                return esEntregado && tieneRepartidor && enPeriodo;
+            });
 
-            const pedidosEntregados = rawData.pedidos.filter(
-                p => p.estado === "Entregado" && filtrarPorPeriodo(p.fecha_entrega)
-            );
+            console.log('Pedidos entregados filtrados:', pedidosEntregados);
 
             const resumenRepartidores = pedidosEntregados.reduce((acc, item) => {
-                if (!acc[item.id_repartidor_asignado]) {
-                    acc[item.id_repartidor_asignado] = {
-                    id_repartidor_asignado: item.id_repartidor_asignado,
-                    envios: 0,
-                    totalEstrellas: 0,
-                    calificados: 0
+                if (!item.id_repartidor_asignado) return acc;
+                
+                const repartidorId = item.id_repartidor_asignado;
+                
+                if (!acc[repartidorId]) {
+                    acc[repartidorId] = {
+                        id_repartidor_asignado: repartidorId,
+                        envios: 0,
+                        totalEstrellas: 0,
+                        calificados: 0
                     };
                 }
 
-                acc[item.id_repartidor_asignado].envios += 1;
+                acc[repartidorId].envios += 1;
                 const puntos = calificacionesMap.get(item.id_pedido);
-                if (puntos !== null) {
-                    acc[item.id_repartidor_asignado].totalEstrellas += puntos;
-                    acc[item.id_repartidor_asignado].calificados += 1;
+                if (puntos !== undefined && puntos !== null) {
+                    acc[repartidorId].totalEstrellas += parseFloat(puntos);
+                    acc[repartidorId].calificados += 1;
                 }
 
                 return acc;
             }, {});
+            console.log('Resumen repartidores:', resumenRepartidores);
+            
             const resultadoFinal = Object.values(resumenRepartidores)
-            .map(r => ({
-                repartidor: usuariosMap.get(r.id_repartidor_asignado) ?? "Desconocido",
-                envios: r.envios,
-                promedio:
-                    r.calificados > 0
-                    ? (r.totalEstrellas / r.calificados).toFixed(2)
-                    : "N/A"
-                }))
-            .sort((a,b) => b.promedio - a.promedio);
+                .map(r => {
+                    const nombreRepartidor = usuariosMap.get(parseInt(r.id_repartidor_asignado)) || "Desconocido";
+                    const promedio = r.calificados > 0 
+                        ? (r.totalEstrellas / r.calificados).toFixed(2)
+                        : "N/A";
+                    
+                    console.log('Procesando repartidor:', {
+                        id: r.id_repartidor_asignado,
+                        nombre: nombreRepartidor,
+                        envios: r.envios,
+                        promedio,
+                        calificados: r.calificados,
+                        totalEstrellas: r.totalEstrellas
+                    });
+                    
+                    return {
+                        repartidor: nombreRepartidor,
+                        envios: r.envios,
+                        promedio: promedio,
+                        id_repartidor: r.id_repartidor_asignado
+                    };
+                })
+                .sort((a, b) => {
+                    // Ordenar por promedio descendente, poniendo los "N/A" al final
+                    if (a.promedio === "N/A") return 1;
+                    if (b.promedio === "N/A") return -1;
+                    return parseFloat(b.promedio) - parseFloat(a.promedio);
+                });
+                
+            console.log('Resultado final:', resultadoFinal);
             setRepartidores(resultadoFinal);
 
             // Sección más vendido
@@ -269,174 +319,210 @@ function DashboardAdmin() {
     }
 
     return (
-        <div>
-            <div className="flex items-center justify-between mb-5">
-                <h1
-                    className="text-3xl font-bold pb-4 border-b-4 flex-1"
-                    style={{ color: "#163269", borderColor: "#163269" }}
-                >
-                    Dashbord
-                </h1>
-            </div>
+        <div className="w-full">
+            <div className="max-w-7xl mx-auto">
+                <div className="flex items-center justify-between mb-5">
+                    <h1
+                        className="text-2xl md:text-3xl font-bold pb-4 border-b-4 flex-1"
+                        style={{ color: "#163269", borderColor: "#163269" }}
+                    >
+                        Dashboard
+                    </h1>
+                </div>
+                    
+                <div className="flex items-center justify-between gap-5">
+                    <div>
+                        <strong>Fecha:</strong>
+                        {now.toLocaleDateString("es-ES", {
+                        weekday: "long",
+                        year: "numeric",
+                        month: "long",
+                        day: "numeric",
+                        })}
+                    </div>
+                    <select 
+                        value={periodo}
+                        onChange={e => setPeriodo(e.target.value)}
+                        className="border rounded-lg px-3 py-2"
+                    >
+                        <option value="semana">Esta semana</option>
+                        <option value="mes">Este mes</option>
+                        <option value="anio">Este año</option>
+                        <option value="historico">Histórico</option>
+                    </select>
+                </div>
                 
-            <div className="flex items-center justify-between gap-5">
-                <div>
-                    <strong>Fecha:</strong>
-                    {now.toLocaleDateString("es-ES", {
-                    weekday: "long",
-                    year: "numeric",
-                    month: "long",
-                    day: "numeric",
-                    })}
+                {/* GRID */}
+                <div className="grid py-3 grid-cols-1 xl:grid-cols-3 gap-6">
+                    <Card title="Informe repartidores" color="bg-[#163269]">
+                        <div className="h-[150px] overflow-y-auto">
+                            <table className="w-full">
+                                <thead>
+                                    <tr className="text-left border-b">
+                                        <th>Nombre</th>
+                                        <th className="text-right">Entregas</th>
+                                        <th className="text-right">Valor.</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {repartidores.length > 0 ? (
+                                        repartidores.map((repartidor) => (
+                                            <tr key={repartidor.repartidor}>
+                                                <td className="truncate max-w-[100px]">
+                                                    {repartidor.repartidor}
+                                                </td>
+                                                <td className="text-right">
+                                                    {repartidor.envios}
+                                                </td>
+                                                <td className="text-right">
+                                                    {repartidor.promedio}
+                                                </td>
+                                            </tr>
+                                        ))
+                                    ) : (
+                                        <tr>
+                                            <td colSpan="3" className="text-center py-2 text-gray-500">
+                                                No hay datos de repartidores
+                                            </td>
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </Card>
+
+                    <Card title="Lo más vendido" color="bg-[#163269]">
+                        <div className="h-[150px] overflow-y-auto">
+                            <table className="w-full">
+                                <thead>
+                                    <tr className="text-left border-b">
+                                        <th>Articulo</th>
+                                        <th className="text-right">Ventas</th>
+                                        <th className="text-right">Inventario</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {popular.length > 0 ? (
+                                        popular.map((item) => (
+                                            <tr key={item.id_articulo}>
+                                                <td className="truncate max-w-[100px]">
+                                                    {item.nombre}
+                                                </td>
+                                                <td className="text-right">
+                                                    {item.cantidad_vendida}
+                                                </td>
+                                                <td className="text-right">
+                                                    {item.inventario_actual}
+                                                </td>
+                                            </tr>
+                                        ))
+                                    ) : (
+                                        <tr>
+                                            <td colSpan="3" className="text-center py-2 text-gray-500">
+                                                No hay datos de artículos vendidos
+                                            </td>
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </Card>
+
+                    <Card title="Bajo en inventario" color="bg-red-400">
+                        <div className="h-[150px] overflow-y-auto">
+                            <table className="w-full">
+                                <thead>
+                                    <tr className="text-left border-b">
+                                        <th>Articulo</th>
+                                        <th className="text-right">Existencia</th>
+                                        <th className="text-right">Minimo</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {bajoInv.length > 0 ? (
+                                        bajoInv.map((articulo) => (
+                                            <tr key={articulo.id_articulo}>
+                                                <td className="truncate max-w-[100px]">
+                                                    {articulo.nombre}
+                                                </td>
+                                                <td className="text-right">
+                                                    {articulo.existencia}
+                                                </td>
+                                                <td className="text-right">
+                                                    {articulo.minimo}
+                                                </td>
+                                            </tr>
+                                        ))
+                                    ) : (
+                                        <tr>
+                                            <td colSpan="3" className="text-center py-2 text-gray-500">
+                                                No hay artículos bajos en inventario
+                                            </td>
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    </Card>
                 </div>
-                <select 
-                    value={periodo}
-                    onChange={e => setPeriodo(e.target.value)}
-                    className="border rounded-lg px-3 py-2"
-                >
-                    <option value="semana">Semana</option>
-                    <option value="mes">Mes</option>
-                    <option value="anio">Año</option>
-                </select>
-            </div>
-            {/* GRID */}
-            <div className="grid py-3 grid-cols-1 xl:grid-cols-3 gap-6">
-                <Card title="Informe repartidores" color="bg-[#163269]">
-                    <div className="h-[150px] overflow-y-auto">
-                        <table className="w-full">
-                            <thead>
-                                <tr className="text-left border-b">
-                                <th >Nombre</th>
-                                <th className="text-right">Entregas</th>
-                                <th className="text-right">Valor.</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {
-                                    repartidores.map((repartidor) => (
-                                        <tr key={repartidor.repartidor}>
-                                            <td className="truncate max-w-[100px]">
-                                                {repartidor.repartidor}
-                                            </td>
-                                            <td className="text-right">
-                                                {repartidor.envios}
-                                            </td>
-                                            <td className="text-right">
-                                                {repartidor.promedio}
-                                            </td>
-                                        </tr>
-                                    ))
-                                }
-                            </tbody>
-                        </table>
+                
+                <div className='grid py-3 grid-cols-1 md:grid-cols-2 gap-6'>
+                    {/* fila inferior */}
+                    <div>
+                        <Card title="Pedidos" color="bg-[#163269]">
+                            <div className="w-full h-[200px] md:h-[170px] overflow-y-auto flex items-center justify-center">
+                                {pedidosChart.some(item => item.value > 0) ? (
+                                    <ResponsiveContainer width="100%" height="100%">
+                                        <PieChart>
+                                            <Pie
+                                                data={pedidosChart}
+                                                dataKey="value"
+                                                nameKey="name"
+                                                cx="50%"
+                                                cy="50%"
+                                                outerRadius={50}
+                                                label
+                                            >
+                                                {pedidosChart.map((_, index) => (
+                                                    <Cell key={index} fill={COLORS[index % COLORS.length]} />
+                                                ))}
+                                            </Pie>
+                                            <Tooltip />
+                                            <Legend layout={isMobile ? "horizontal" : "vertical"}
+                                                verticalAlign={isMobile ? "bottom" : "middle"}
+                                                align={isMobile ? "center" : "right"} />
+                                        </PieChart>
+                                    </ResponsiveContainer>
+                                ) : (
+                                    <div className="text-gray-500">No hay datos de pedidos</div>
+                                )}
+                            </div>
+                        </Card>
                     </div>
-                </Card>
 
-                <Card title="Lo más vendido" color="bg-[#163269]">
-                    <div className="h-[150px] overflow-y-auto">
-                        <table className="w-full">
-                            <thead>
-                                <tr className="text-left border-b">
-                                <th>Articulo</th>
-                                <th className="text-right">Ventas</th>
-                                <th className="text-right">Inventario</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {
-                                    popular.map((item) => (
-                                        <tr key={item.id_articulo}>
-                                            <td className="truncate max-w-[100px]">
-                                                {item.nombre}
-                                            </td>
-                                            <td className="text-right">
-                                                {item.cantidad_vendida}
-                                            </td>
-                                            <td className="text-right">
-                                                {item.inventario_actual}
-                                            </td>
-                                        </tr>
-                                    ))
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                </Card>
-
-                <Card title="Bajo en inventario" color="bg-red-400">
-                    <div className="h-[150px] overflow-y-auto">
-                        <table className="w-full">
-                            <thead>
-                                <tr className="text-left border-b">
-                                <th >Articulo</th>
-                                <th className="text-right">Existencia</th>
-                                <th className="text-right">Minimo</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {
-                                    bajoInv.map((articulo) => (
-                                        <tr key={articulo.id_articulo}>
-                                            <td className="truncate max-w-[100px]">
-                                                {articulo.nombre}
-                                            </td>
-                                            <td className="text-right">
-                                                {articulo.existencia}
-                                            </td>
-                                            <td className="text-right">
-                                                {articulo.minimo}
-                                            </td>
-                                        </tr>
-                                    ))
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                </Card>
-            </div>
-            <div className='grid py-3 grid-cols-1 md:grid-cols-2 gap-6'>
-                {/* fila inferior */}
-                <div>
-                <Card title="Pedidos" color="bg-[#163269]">
-                    <div className="w-full h-[200px] md:h-[170px]  overflow-y-auto">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <PieChart>
-                                <Pie
-                                data={pedidosChart}
-                                dataKey="value"
-                                nameKey="name"
-                                cx="50%"
-                                cy="50%"
-                                outerRadius={50}
-                                label
-                                >
-                                {pedidosChart.map((_, index) => (
-                                    <Cell key={index} fill={COLORS[index % COLORS.length]} />
-                                ))}
-                                </Pie>
-                                <Tooltip />
-                                <Legend layout={isMobile ? "horizontal" : "vertical"}
-                                    verticalAlign={isMobile ? "bottom" : "middle"}
-                                    align={isMobile ? "center" : "right"} />
-                            </PieChart>
-                        </ResponsiveContainer>
-                    </div>
-                </Card>
+                    <Card title="Ingresos del mes" color="bg-yellow-400">
+                        <div className="h-[170px] overflow-y-auto">
+                            {capitalUtil.pedidos_entregados > 0 ? (
+                                <>
+                                    <div><strong>Pedidos entregados:</strong> {capitalUtil.pedidos_entregados}</div>
+                                    <div><strong>Costo de items:</strong> L.{capitalUtil.costo_items.toFixed(2)}</div>
+                                    <div><strong>Ingresos brutos:</strong> L.{capitalUtil.ingresos_brut.toFixed(2)}</div>
+                                    <div><strong>Utilidad:</strong> L.{capitalUtil.utilidad.toFixed(2)}</div>
+                                </>
+                            ) : (
+                                <div className="h-full flex items-center justify-center text-gray-500">
+                                    No hay datos de ingresos
+                                </div>
+                            )}
+                        </div>
+                    </Card>
                 </div>
-
-                <Card title="Ingresos del mes" color="bg-yellow-400">
-                    <div className="h-[170px] overflow-y-auto">
-                        <div><strong>Pedidos entregados:</strong> {capitalUtil.pedidos_entregados}</div>
-                        <div><strong>Costo de items:</strong> L.{capitalUtil.costo_items.toFixed(2)}</div>
-                        <div><strong>Ingresos brutos:</strong> L.{capitalUtil.ingresos_brut.toFixed(2)}</div>
-                        <div><strong>Utilidad:</strong> L.{capitalUtil.utilidad.toFixed(2)}</div>
-                    </div>
-                </Card>
             </div>
         </div>
     );
+
+
+
 }
 
-
-
-export default DashboardAdmin
+export default DashboardAdmin;

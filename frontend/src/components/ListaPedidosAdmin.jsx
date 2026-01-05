@@ -32,6 +32,26 @@ function ListaPedidosAdmin() {
     setShowDetalleModal(true);
   };
 
+  const handleCancelarPedido = async (pedido) => {
+    try {
+      const pedidoId = pedido.id_pedido || pedido.id;
+      const response = await axios.put(
+        `${import.meta.env.VITE_API_URL || '/api'}/pedidos/${pedidoId}/estado`,
+        { estado: 'Cancelado' }
+      );
+
+      if (response.data.status === 'success') {
+        message.success('Pedido cancelado correctamente');
+        fetchPedidos();
+      } else {
+        message.error('No se pudo cancelar el pedido');
+      }
+    } catch (err) {
+      const errorMsg = err.response?.data?.message || 'Error al cancelar el pedido';
+      message.error(errorMsg);
+    }
+  };
+
   const handleCloseDetalleModal = () => {
     setShowDetalleModal(false);
     setSelectedPedido(null);
@@ -109,8 +129,8 @@ function ListaPedidosAdmin() {
   };
 
   return (
-    <div className="w-full p-4 md:p-6">
-      <div className="max-w-5xl mx-auto">
+    <div className="w-full">
+      <div className="max-w-7xl mx-auto">
         {/* Header (page) */}
         <div
           className="flex flex-col sm:flex-row sm:items-center justify-between mb-5 border-b-4 gap-4"
@@ -208,6 +228,15 @@ function ListaPedidosAdmin() {
                         style={{ backgroundColor: "#163269" }}
                       >
                         Ver Detalles
+                      </button>
+
+                      <button
+                        onClick={() => handleCancelarPedido(pedido)}
+                        className="px-3 py-1 text-white font-medium text-xs sm:text-sm rounded"
+                        title="Cancelar pedido"
+                        style={{ backgroundColor: "#BC7D3B" }}
+                      >
+                        Cancelar
                       </button>
                       
                       <button

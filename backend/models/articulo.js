@@ -10,6 +10,7 @@ module.exports = (sequelize, DataTypes) => {
     cantidad_existencia: DataTypes.INTEGER,
     stock_minimo: DataTypes.INTEGER,
     proveedor: DataTypes.STRING,
+    foto_url: { type: DataTypes.STRING, allowNull: true },
     estado: DataTypes.ENUM('Disponible', 'No Disponible'),
     fecha_creacion: { type: DataTypes.DATE, defaultValue: DataTypes.NOW },
     fecha_actualizacion: DataTypes.DATE

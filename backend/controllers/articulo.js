@@ -1,5 +1,6 @@
 const {Articulo, Detalle_Pedido, sequelize} = require('../models');
 const { Op, Sequelize } = require("sequelize");
+const { uploadImage } = require('../middleware/upload');
 
 function checkForNull(data, res){
     if (!data || Object.keys(data).length === 0) {
@@ -22,6 +23,12 @@ function checkForNull(data, res){
 const nuevoArticulo = async (request, response) => {
     try {
         const data = request.body;
+        
+        // Handle file upload
+        if (request.file) {
+            data.foto_url = `/uploads/${request.file.filename}`;
+        }
+        
         if (!checkForNull(data, response)) return;
 
         const check = await Articulo.findOne({
@@ -51,8 +58,28 @@ const nuevoArticulo = async (request, response) => {
 const editArticulo = async (request, response) => {
     try{
         const data = request.body;
+        
+        console.log('=== BACKEND: Datos recibidos ===');
+        console.log('request.body:', data);
+        console.log('request.file:', request.file);
+        
+        // Handle file upload
+        if (request.file) {
+            data.foto_url = `/uploads/${request.file.filename}`;
+            console.log('=== BACKEND: Archivo detectado, foto_url actualizado a:', data.foto_url);
+        }
+        
+        // Handle photo deletion (empty string means delete)
+        if (data.foto_url === '') {
+            data.foto_url = null;
+            console.log('=== BACKEND: Foto eliminada, foto_url establecido a null');
+        }
+        
+        console.log('=== BACKEND: Datos finales para actualizar ===');
+        console.log('data final:', data);
+        
         if (!data || Object.keys(data).length === 0) {
-            res.status(400).json({
+            response.status(400).json({
                 status: "Error",
                 message: "Request body cannot be empty"
             });
@@ -78,6 +105,8 @@ const editArticulo = async (request, response) => {
         };
 
     } catch(error) {
+        console.log('=== BACKEND: Error en editArticulo ===');
+        console.log('Error:', error);
         response.status(500).json({
                 status: "Error",
                 message: error.message
@@ -223,5 +252,5 @@ module.exports = {
     getItemByID,
     deleteItem,
     getAllActiveItems,
-
+    uploadImage
 }

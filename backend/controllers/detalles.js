@@ -1,4 +1,4 @@
-const {Detalle_Pedido} = require('../models');
+const { Detalle_Pedido, Articulo, sequelize } = require('../models');
 
 function checkForNull(data, res){
     if (!data || Object.keys(data).length === 0) {
@@ -15,21 +15,78 @@ function checkForNull(data, res){
         });
         return false;
     }
+    if (!data.id_articulo) {
+        res.status(422).json({
+            status: "Error",
+            message: "Field 'id_articulo' is required"
+        });
+        return false;
+    }
+    if (data.cantidad == null) {
+        res.status(422).json({
+            status: "Error",
+            message: "Field 'cantidad' is required"
+        });
+        return false;
+    }
     return true;
 }
 
 const nuevoDetalle = async (request, response) => {
+    const transaction = await sequelize.transaction();
     try {
         const data = request.body;
-        if (!checkForNull(data, response)) return;
+        if (!checkForNull(data, response)) {
+            await transaction.rollback();
+            return;
+        }
 
-        const newDetalle = await Detalle_Pedido.create(data);
+        const cantidadSolicitada = Number(data.cantidad ?? 0);
+        if (!Number.isFinite(cantidadSolicitada) || cantidadSolicitada <= 0) {
+            await transaction.rollback();
+            return response.status(422).json({
+                status: "Error",
+                message: "Field 'cantidad' must be a positive number"
+            });
+        }
+
+        const articulo = await Articulo.findByPk(data.id_articulo, {
+            transaction,
+            lock: transaction.LOCK.UPDATE
+        });
+
+        if (!articulo) {
+            await transaction.rollback();
+            return response.status(404).json({
+                status: "Not Found",
+                message: "Artículo no encontrado"
+            });
+        }
+
+        const existenciaActual = Number(articulo.cantidad_existencia ?? 0);
+        if (existenciaActual < cantidadSolicitada) {
+            await transaction.rollback();
+            return response.status(409).json({
+                status: "Error",
+                message: "Stock insuficiente para el artículo solicitado"
+            });
+        }
+
+        await articulo.update(
+            { cantidad_existencia: existenciaActual - cantidadSolicitada },
+            { transaction }
+        );
+
+        const newDetalle = await Detalle_Pedido.create(data, { transaction });
+
+        await transaction.commit();
         return response.status(201).json({
             status: "Success",
             message: "Detalles del pedido creado con éxito",
             data: newDetalle
         });
     } catch (error) {
+        await transaction.rollback();
         return response.status(500).json({
                 status: "Error",
                 message: error.message
